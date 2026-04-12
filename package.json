@@ -8,7 +8,8 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "objectbox:generate": "objectbox-generator"
   },
   "repository": {
     "type": "git",
@@ -22,7 +23,6 @@
   },
   "homepage": "https://github.com/bluekid2457/LocalVectorDB#readme",
   "dependencies": {
-    "@op-engineering/op-sqlite": "^15.2.11",
     "@shopify/flash-list": "2.0.2",
     "babel-preset-expo": "~54.0.10",
     "expo": "~54.0.33",
@@ -32,10 +32,14 @@
     "expo-crypto": "~15.0.8",
     "expo-dev-client": "~6.0.20",
     "expo-file-system": "~19.0.21",
-    "onnxruntime-react-native": "^1.20.1",
+    "onnxruntime-react-native": "^1.24.3",
     "react": "19.1.0",
     "react-native": "0.81.5",
-    "sqlite-vec": "^0.1.9",
     "zustand": "^5.0.12"
+  },
+  "devDependencies": {
+    "@objectbox/generator": "^5.1.0-beta",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~10.0.0"
   }
 }

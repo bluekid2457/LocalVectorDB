@@ -1,11 +1,12 @@
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { Asset } from 'expo-asset';
 import * as Crypto from 'expo-crypto';
 import { FALLBACK_ASSETS, REMOTE_ASSETS } from '../config/syncConfig';
 import { LOCAL_PATHS } from '../config/paths';
+import { initializeObjectBoxStore } from '../db/objectBoxStore';
 
 async function ensureDirectories() {
-  await FileSystem.makeDirectoryAsync(LOCAL_PATHS.dbDir, { intermediates: true });
+  await FileSystem.makeDirectoryAsync(LOCAL_PATHS.objectBoxDir, { intermediates: true });
   await FileSystem.makeDirectoryAsync(LOCAL_PATHS.modelDir, { intermediates: true });
 }
 
@@ -15,8 +16,10 @@ function hasRemoteAssetConfig(item) {
 
 async function hashFileSha256(uri) {
   try {
+    // eslint-disable-next-line import/namespace
+    const base64Encoding = FileSystem['EncodingType']?.Base64 || 'base64';
     const base64 = await FileSystem.readAsStringAsync(uri, {
-      encoding: FileSystem.EncodingType.Base64,
+      encoding: base64Encoding,
     });
 
     return Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, base64);
@@ -39,6 +42,11 @@ async function verifyChecksumIfProvided(uri, expectedHash) {
 }
 
 async function copyBundledAsset(assetModuleId, destinationUri) {
+  if (assetModuleId && typeof assetModuleId === 'object') {
+    await FileSystem.writeAsStringAsync(destinationUri, JSON.stringify(assetModuleId));
+    return;
+  }
+
   const asset = Asset.fromModule(assetModuleId);
   await asset.downloadAsync();
 
@@ -79,13 +87,29 @@ export async function syncCoreAssets(onProgress) {
 
   update('Preparing local directories...', 0.1);
 
-  const dbResult = await downloadAsset(
-    REMOTE_ASSETS.database,
-    LOCAL_PATHS.databaseFileUri,
-    FALLBACK_ASSETS.databaseModule,
+  const objectBoxDataResult = await downloadAsset(
+    REMOTE_ASSETS.objectBoxData,
+    LOCAL_PATHS.objectBoxDataFileUri,
+    FALLBACK_ASSETS.objectBoxDataModule,
   );
 
-  update('Database ready. Fetching model...', 0.6);
+  update('ObjectBox data ready. Fetching lock file...', 0.35);
+
+  const objectBoxLockResult = await downloadAsset(
+    REMOTE_ASSETS.objectBoxLock,
+    LOCAL_PATHS.objectBoxLockFileUri,
+    FALLBACK_ASSETS.objectBoxLockModule,
+  );
+
+  update('ObjectBox lock ready. Fetching index manifest...', 0.5);
+
+  const objectBoxIndexResult = await downloadAsset(
+    REMOTE_ASSETS.objectBoxIndex,
+    LOCAL_PATHS.objectBoxIndexFileUri,
+    FALLBACK_ASSETS.objectBoxIndexModule,
+  );
+
+  update('ObjectBox files ready. Fetching model...', 0.7);
 
   const modelResult = await downloadAsset(
     REMOTE_ASSETS.model,
@@ -93,27 +117,76 @@ export async function syncCoreAssets(onProgress) {
     FALLBACK_ASSETS.modelModule,
   );
 
+  update('Model ready. Fetching tokenizer vocab...', 0.82);
+
+  const modelVocabResult = await downloadAsset(
+    REMOTE_ASSETS.modelVocab,
+    LOCAL_PATHS.modelVocabFileUri,
+    FALLBACK_ASSETS.modelVocabModule,
+  );
+
+  await initializeObjectBoxStore({
+    directoryPath: LOCAL_PATHS.objectBoxDir,
+    indexFileUri: LOCAL_PATHS.objectBoxIndexFileUri,
+  });
+
   update('Offline assets ready.', 1);
 
   return {
-    database: dbResult,
+    objectBoxData: objectBoxDataResult,
+    objectBoxLock: objectBoxLockResult,
+    objectBoxIndex: objectBoxIndexResult,
     model: modelResult,
+    modelVocab: modelVocabResult,
+    objectBoxReady: true,
     paths: {
-      database: LOCAL_PATHS.databaseFileUri,
+      objectBoxDir: LOCAL_PATHS.objectBoxDir,
+      objectBoxData: LOCAL_PATHS.objectBoxDataFileUri,
+      objectBoxLock: LOCAL_PATHS.objectBoxLockFileUri,
+      objectBoxIndex: LOCAL_PATHS.objectBoxIndexFileUri,
       model: LOCAL_PATHS.modelFileUri,
+      modelVocab: LOCAL_PATHS.modelVocabFileUri,
     },
   };
 }
 
 export async function checkLocalAssetsExist() {
-  const [dbInfo, modelInfo] = await Promise.all([
-    FileSystem.getInfoAsync(LOCAL_PATHS.databaseFileUri),
+  const [objectBoxDataInfo, objectBoxLockInfo, objectBoxIndexInfo, modelInfo, modelVocabInfo] = await Promise.all([
+    FileSystem.getInfoAsync(LOCAL_PATHS.objectBoxDataFileUri),
+    FileSystem.getInfoAsync(LOCAL_PATHS.objectBoxLockFileUri),
+    FileSystem.getInfoAsync(LOCAL_PATHS.objectBoxIndexFileUri),
     FileSystem.getInfoAsync(LOCAL_PATHS.modelFileUri),
+    FileSystem.getInfoAsync(LOCAL_PATHS.modelVocabFileUri),
   ]);
 
+  const filesReady = Boolean(
+    objectBoxDataInfo.exists &&
+      objectBoxLockInfo.exists &&
+      objectBoxIndexInfo.exists &&
+      modelInfo.exists &&
+      modelVocabInfo.exists,
+  );
+
+  let objectBoxReady = false;
+  if (filesReady) {
+    try {
+      await initializeObjectBoxStore({
+        directoryPath: LOCAL_PATHS.objectBoxDir,
+        indexFileUri: LOCAL_PATHS.objectBoxIndexFileUri,
+      });
+      objectBoxReady = true;
+    } catch {
+      objectBoxReady = false;
+    }
+  }
+
   return {
-    isReady: Boolean(dbInfo.exists && modelInfo.exists),
-    databaseExists: dbInfo.exists,
+    isReady: Boolean(filesReady && objectBoxReady),
+    objectBoxReady,
+    modelVocabExists: modelVocabInfo.exists,
+    objectBoxDataExists: objectBoxDataInfo.exists,
+    objectBoxLockExists: objectBoxLockInfo.exists,
+    objectBoxIndexExists: objectBoxIndexInfo.exists,
     modelExists: modelInfo.exists,
   };
 }

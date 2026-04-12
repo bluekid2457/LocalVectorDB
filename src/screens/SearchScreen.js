@@ -5,15 +5,17 @@ import { SearchBar } from '../components/SearchBar';
 import { ResultCard } from '../components/ResultCard';
 import { useAppStore } from '../store/useAppStore';
 import { generateEmbedding } from '../ml/embedding';
-import { vectorSearch } from '../db/queries';
+import { searchNearestNeighbors } from '../db/vectorRepository';
 
 export function SearchScreen() {
   const [query, setQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [searchModeLabel, setSearchModeLabel] = useState('Search mode: waiting for query');
 
   const results = useAppStore((state) => state.results);
   const setResults = useAppStore((state) => state.setResults);
   const modelPath = useAppStore((state) => state.assetPaths.model);
+  const modelVocabPath = useAppStore((state) => state.assetPaths.modelVocab);
 
   const onSearch = async () => {
     if (!query.trim()) {
@@ -23,9 +25,16 @@ export function SearchScreen() {
     setIsLoading(true);
 
     try {
-      const embedding = await generateEmbedding(query, modelPath);
-      const searchResults = await vectorSearch({ embedding, limit: 12 });
-      setResults(searchResults);
+      const embedding = await generateEmbedding(query, modelPath, modelVocabPath);
+      const response = await searchNearestNeighbors({ embedding, limit: 5, query });
+      setResults(response.results || []);
+      const sourceSuffix = embedding?.source ? ` [query=${embedding.source}]` : '';
+
+      if (response.mode === 'vector') {
+        setSearchModeLabel(`${response.reason || 'Using embeddings search'}${sourceSuffix}`);
+      } else {
+        setSearchModeLabel(`${response.reason || 'Using basic search (embeddings unavailable)'}${sourceSuffix}`);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -35,6 +44,7 @@ export function SearchScreen() {
     <View style={styles.container}>
       <Text style={styles.header}>Offline Search</Text>
       <SearchBar value={query} onChangeText={setQuery} onSubmit={onSearch} isLoading={isLoading} />
+      <Text style={styles.modeLabel}>{searchModeLabel}</Text>
 
       <FlashList
         data={results}
@@ -62,5 +72,11 @@ const styles = StyleSheet.create({
   empty: {
     color: '#94a3b8',
     marginTop: 20,
+  },
+  modeLabel: {
+    color: '#cbd5e1',
+    marginBottom: 10,
+    marginTop: 6,
+    fontSize: 12,
   },
 });

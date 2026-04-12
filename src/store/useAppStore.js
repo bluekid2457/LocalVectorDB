@@ -4,15 +4,19 @@ import { LOCAL_PATHS } from '../config/paths';
 
 export const useAppStore = create((set) => ({
   isReady: false,
+  objectBoxReady: false,
   isSyncing: false,
   syncStatus: 'Waiting to sync',
   syncProgress: 0,
   error: null,
   assetPaths: {
-    database: LOCAL_PATHS.databaseFileUri,
+    objectBoxDir: LOCAL_PATHS.objectBoxDir,
+    objectBoxData: LOCAL_PATHS.objectBoxDataFileUri,
+    objectBoxLock: LOCAL_PATHS.objectBoxLockFileUri,
+    objectBoxIndex: LOCAL_PATHS.objectBoxIndexFileUri,
     model: LOCAL_PATHS.modelFileUri,
-  },
-  results: [],
+    modelVocab: LOCAL_PATHS.modelVocabFileUri,
+  },  results: [],
 
   setResults: (results) => set({ results }),
 
@@ -21,6 +25,7 @@ export const useAppStore = create((set) => ({
 
     set({
       isReady: exists.isReady,
+      objectBoxReady: exists.objectBoxReady,
       syncStatus: exists.isReady ? 'Offline assets found on device' : 'Assets missing, sync required',
     });
   },
@@ -43,6 +48,7 @@ export const useAppStore = create((set) => ({
 
       set({
         isReady: true,
+        objectBoxReady: payload.objectBoxReady,
         isSyncing: false,
         syncStatus: 'Ready for Offline Mode',
         syncProgress: 1,
